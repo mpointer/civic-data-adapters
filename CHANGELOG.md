@@ -5,6 +5,8 @@ a minor bump may change behavior or types; read the **Upgrading** notes below.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
 ### Fixed
 - **CrimeWatch blotters work again on the rebuilt crimewatch.net.** By late October 2026 CrimeWatch
   replaced its Drupal site with server-rendered pages that carry no `Drupal.settings`, so
@@ -262,7 +264,11 @@ diverged (0.3.0 was published without them); 0.4.0 is the first release with bot
   (`granicus`, `civicplus`, `boarddocs`), the `CivicRecordSink` bring-your-own-storage seam, and
   robots.txt compliance on by default.
 
-[Unreleased]: https://github.com/mpointer/civic-data-adapters/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/mpointer/civic-data-adapters/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mpointer/civic-data-adapters/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/mpointer/civic-data-adapters/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/mpointer/civic-data-adapters/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/mpointer/civic-data-adapters/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/mpointer/civic-data-adapters/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mpointer/civic-data-adapters/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mpointer/civic-data-adapters/compare/v0.2.0...v0.3.0
