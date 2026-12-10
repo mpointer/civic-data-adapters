@@ -5,6 +5,23 @@ a minor bump may change behavior or types; read the **Upgrading** notes below.
 
 ## [Unreleased]
 
+### Fixed
+- **CrimeWatch blotters work again on the rebuilt crimewatch.net.** By late October 2026 CrimeWatch
+  replaced its Drupal site with server-rendered pages that carry no `Drupal.settings`, so
+  `blotter_crimewatch` found "could not read CrimeWatch settings" for every department and stored
+  nothing. The adapter now reads the department's four lists (incidents, arrests, cases, warrants) from
+  the HTML when the page is on the rebuilt site, following the old `*.crimewatchpa.com` redirect, and
+  falls back to the feed API for a page that still has the old settings. Records keep their
+  `crimewatch:<nid>` key (the node id is unchanged), so nothing already stored is saved twice, and now
+  carry the report's own page as `url`. A list the department does not have (404) is skipped; a list
+  that errors, or one with more pages than `maxPages`, is reported. Later pages (`?page=N`) are
+  disallowed by crimewatch.net's robots.txt, so with robots checking on only each list's first page is
+  read; daily runs still pick up new reports.
+
+### Added
+- `parseCrimewatchListing(html, pageUrl)`, `crimewatchAgencyBase(listUrl)` and `CRIMEWATCH_LISTS`.
+  `CrimewatchIncident` gains an optional `url`.
+
 ## [0.7.0] - 2026-11-26
 
 ### Upgrading

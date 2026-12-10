@@ -1,9 +1,15 @@
 // CrimeWatch (crimewatch.net / *.crimewatchpa.com) blotter adapter. CrimeWatch
-// is a platform many Pennsylvania police departments publish on — a Drupal 7
-// site whose incident blotter is client-side rendered, so it has no
-// server-rendered <table> the generic blotter_html parser can see. This
-// adapter instead calls the same JSON API the site's own frontend uses to
-// render itself.
+// is a platform many Pennsylvania police departments publish on.
+//
+// Since its rebuild (late October 2026) crimewatch.net serves each
+// department's lists as server-rendered HTML; those pages are parsed directly
+// (see "The rebuilt site" below). For a page that still carries the old Drupal
+// settings, the adapter falls back to the original path described next.
+//
+// The old site was a Drupal 7 site whose incident blotter is client-side
+// rendered, so it has no server-rendered <table> the generic blotter_html
+// parser can see. This adapter instead calls the same JSON API the site's own
+// frontend uses to render itself.
 //
 // Auth is a page-embedded, non-secret API key (shipped to every visitor's
 // browser in Drupal.settings) plus a CSRF token from an unauthenticated GET —
@@ -133,16 +139,21 @@ async function getToken(apiBase: string, opts: CrimewatchFetchOptions): Promise<
   }
 }
 
-// Common entities seen in CrimeWatch teaser bodies. No external dependency,
-// matching the rest of the blotter-* adapters.
+// Common entities seen in CrimeWatch text. No external dependency, matching
+// the rest of the blotter-* adapters. `&amp;` goes last so "&amp;#039;" stays
+// literal text instead of turning into an apostrophe.
 function decodeEntities(text: string): string {
   return text
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&#039;/g, "'")
+    .replace(/&#0?39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, n: string) => {
+      const code = Number(n);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -155,6 +166,98 @@ export interface CrimewatchIncident {
   lat: string | null;
   lng: string | null;
   groupTitle: string | null;
+  /** The report's own page. Only the rebuilt site's HTML lists give it. */
+  url?: string | null;
+}
+
+// ── The rebuilt site (crimewatch.net, live by late October 2026) ──────────
+// Each department's incident, arrest, case and warrant lists are plain HTML,
+// one card per report in `<li data-nid="…" data-type="…">`. The pages carry no
+// Drupal settings, so the feed API below finds nothing for them. The nid is
+// the same Drupal node id the old API returned, so the `crimewatch:<nid>` key
+// is unchanged and nothing stored from the API is saved twice.
+export const CRIMEWATCH_LISTS = ["incidents", "arrests", "cases", "warrants"] as const;
+
+function stripTags(html: string): string {
+  return decodeEntities(html.replace(/<[^>]*>/g, " "));
+}
+
+function isListingSite(html: string): boolean {
+  return html.includes('data-block="NewsCard"') || /<meta name="cw:agency"/.test(html);
+}
+
+// A real card is a few KB; a page lists 10 to 25. The caps bound the per-card
+// regexes below and the work one hostile page can cause.
+const MAX_CARD_CHARS = 20_000;
+const MAX_CARDS_PER_PAGE = 500;
+
+// Each `<li …>` with its content up to the next `</li>`, found by indexOf in
+// one forward pass. A regex with a lazy body rescanned to the end of the page
+// for every unclosed `<li`, quadratic on a page of them (2 MB took ~5 s).
+function* listItems(html: string): Generator<{ opener: string; card: string }> {
+  let at = 0;
+  for (;;) {
+    const start = html.indexOf("<li", at);
+    if (start === -1) return;
+    const next = html.charAt(start + 3);
+    // Decide it is a real <li> before searching for ">": a page of <link>,
+    // <lix… with one ">" at the end would otherwise rescan to the end each time.
+    if (next !== " " && next !== ">" && next !== "\t" && next !== "\n" && next !== "\r") {
+      at = start + 3;
+      continue;
+    }
+    const openEnd = html.indexOf(">", start + 3);
+    if (openEnd === -1) return;
+    const close = html.indexOf("</li>", openEnd);
+    if (close === -1) return; // nothing after this can close: stop instead of rescanning
+    yield { opener: html.slice(start, openEnd + 1), card: html.slice(openEnd + 1, close) };
+    at = close + 5;
+  }
+}
+
+/** Parse one rebuilt-site list page. `pageUrl` resolves the cards' relative links. */
+export function parseCrimewatchListing(html: string, pageUrl: string): CrimewatchIncident[] {
+  const agencyMatch = html.match(/<meta name="cw:agency" content="([^"]*)"/);
+  const agency = decodeEntities(agencyMatch?.[1] ?? "") || null;
+  const out: CrimewatchIncident[] = [];
+  for (const { opener, card } of listItems(html)) {
+    if (out.length >= MAX_CARDS_PER_PAGE) break;
+    const nid = Number(opener.match(/\bdata-nid="(\d{1,12})"/)?.[1] ?? 0);
+    if (!nid || card.length > MAX_CARD_CHARS || !card.includes('data-block="NewsCard"')) continue;
+    const link = card.match(/<h2\b[^>]*>\s*<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+    if (!link) continue;
+    const title = stripTags(link[2] ?? "");
+    if (!title) continue;
+    const date = card.match(/<time\b[^>]*datetime="(\d{4}-\d{2}-\d{2})/);
+    const body = card.match(/<p\b[^>]*>([\s\S]*?)<\/p>/);
+    let url: string | null = null;
+    try {
+      const resolved = new URL(decodeEntities(link[1] ?? ""), pageUrl);
+      url = resolved.protocol === "http:" || resolved.protocol === "https:" ? resolved.toString() : null;
+    } catch {
+      url = null;
+    }
+    out.push({
+      nid,
+      title,
+      body: body ? stripTags(body[1] ?? "") : "",
+      dateIso: date?.[1] ?? null,
+      lat: null,
+      lng: null,
+      groupTitle: agency,
+      url,
+    });
+  }
+  return out;
+}
+
+/** The department's root on crimewatch.net, from any of its list URLs. */
+export function crimewatchAgencyBase(listUrl: string): string {
+  const u = new URL(listUrl);
+  u.search = "";
+  u.hash = "";
+  u.pathname = u.pathname.replace(/\/+$/, "").replace(/\/(incidents|arrests|cases|warrants|most-wanted)$/, "");
+  return u.toString().replace(/\/+$/, "");
 }
 
 interface FeedResponse {
@@ -256,13 +359,19 @@ async function fetchCrimewatch(
   if (!(await robotsAllows(url, options))) return { incidents, problems, robotsBlocked: true };
 
   let html: string;
+  let finalUrl = url;
   try {
     const res = await httpFetch(options, url, {}, { timeoutMs: 10_000 });
     if (!res.ok) return stop(`HTTP ${res.status} from ${url}`);
+    // The old *.crimewatchpa.com addresses redirect to crimewatch.net; the
+    // lists are read relative to where the page actually is.
+    if (res.url) finalUrl = res.url;
     html = await readText(res, MAX_HTML_BYTES);
   } catch (err) {
     return stop(`fetch error for ${url} — ${err}`);
   }
+
+  if (isListingSite(html)) return readListings(html, finalUrl, options, maxPages);
 
   const settings = extractSettings(html, url);
   if (!settings) return stop(`could not read CrimeWatch settings from ${url}`);
@@ -313,6 +422,80 @@ async function fetchCrimewatch(
   return { incidents, problems, robotsBlocked: false };
 }
 
+// One rebuilt-site list page. null with no problem for a list the department
+// does not have (404) or robots.txt refuses; null with a problem otherwise.
+async function getListPage(
+  url: string,
+  options: CrimewatchFetchOptions,
+  problems: string[]
+): Promise<string | null> {
+  if (!(await robotsAllows(url, options))) return null;
+  try {
+    const res = await httpFetch(options, url, {}, { timeoutMs: 15_000 });
+    if (res.status === 404) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      problems.push(`HTTP ${res.status} from ${url}`);
+      return null;
+    }
+    return await readText(res, MAX_HTML_BYTES);
+  } catch (err) {
+    problems.push(`fetch error for ${url} — ${err}`);
+    return null;
+  }
+}
+
+// Reads the department's four lists, up to `maxPages` pages each, dropping
+// reports listed twice (a report can show in more than one list).
+async function readListings(
+  firstHtml: string,
+  firstUrl: string,
+  options: CrimewatchFetchOptions,
+  maxPages: number
+): Promise<CrimewatchFetch> {
+  const problems: string[] = [];
+  const incidents: CrimewatchIncident[] = [];
+  const seen = new Set<number>();
+  const add = (items: CrimewatchIncident[]) => {
+    for (const it of items) {
+      if (seen.has(it.nid)) continue;
+      seen.add(it.nid);
+      incidents.push(it);
+    }
+  };
+  let base: string;
+  try {
+    base = crimewatchAgencyBase(firstUrl);
+  } catch {
+    return { incidents, problems: [`could not read a CrimeWatch department address from ${firstUrl}`], robotsBlocked: false };
+  }
+  const firstList = firstUrl.split(/[?#]/)[0]?.replace(/\/+$/, "");
+
+  for (const list of CRIMEWATCH_LISTS) {
+    const listUrl = `${base}/${list}`;
+    let html = firstList === listUrl ? firstHtml : await getListPage(listUrl, options, problems);
+    if (html === null) continue;
+    add(parseCrimewatchListing(html, listUrl));
+    let page = 1;
+    for (; page < maxPages; page++) {
+      if (!html.includes(`?page=${page}"`)) break;
+      const next = await getListPage(`${listUrl}?page=${page}`, options, problems);
+      if (next === null) break;
+      const items = parseCrimewatchListing(next, listUrl);
+      if (!items.length) break;
+      add(items);
+      html = next;
+    }
+    if (page >= maxPages && maxPages > 1 && html.includes(`?page=${page}"`)) {
+      problems.push(`"${list}" list has more pages; only the first ${maxPages} were read`);
+    }
+  }
+  return { incidents, problems, robotsBlocked: false };
+}
+
 export function ingestCrimewatchBlotter(
   locality: Locality,
   source: CivicSource,
@@ -358,7 +541,7 @@ async function runCrimewatchBlotter(
       title: inc.title,
       summary: inc.body || null,
       date: inc.dateIso,
-      url: null,
+      url: inc.url ?? null,
       // Drupal node id is unique across the CrimeWatch platform.
       dedupeKey: `crimewatch:${inc.nid}`,
       localityName: locality.name,
