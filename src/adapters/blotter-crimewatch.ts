@@ -186,16 +186,42 @@ function isListingSite(html: string): boolean {
   return html.includes('data-block="NewsCard"') || /<meta name="cw:agency"/.test(html);
 }
 
+// A real card is a few KB; a page lists 10 to 25. The caps bound the per-card
+// regexes below and the work one hostile page can cause.
+const MAX_CARD_CHARS = 20_000;
+const MAX_CARDS_PER_PAGE = 500;
+
+// Each `<li …>` with its content up to the next `</li>`, found by indexOf in
+// one forward pass. A regex with a lazy body rescanned to the end of the page
+// for every unclosed `<li`, quadratic on a page of them (2 MB took ~5 s).
+function* listItems(html: string): Generator<{ opener: string; card: string }> {
+  let at = 0;
+  for (;;) {
+    const start = html.indexOf("<li", at);
+    if (start === -1) return;
+    const next = html.charAt(start + 3);
+    const openEnd = html.indexOf(">", start);
+    if (openEnd === -1) return;
+    if (next !== " " && next !== ">" && next !== "\t" && next !== "\n" && next !== "\r") {
+      at = start + 3; // <link>, <listing>, …
+      continue;
+    }
+    const close = html.indexOf("</li>", openEnd);
+    if (close === -1) return; // nothing after this can close: stop instead of rescanning
+    yield { opener: html.slice(start, openEnd + 1), card: html.slice(openEnd + 1, close) };
+    at = close + 5;
+  }
+}
+
 /** Parse one rebuilt-site list page. `pageUrl` resolves the cards' relative links. */
 export function parseCrimewatchListing(html: string, pageUrl: string): CrimewatchIncident[] {
   const agencyMatch = html.match(/<meta name="cw:agency" content="([^"]*)"/);
   const agency = decodeEntities(agencyMatch?.[1] ?? "") || null;
   const out: CrimewatchIncident[] = [];
-  const itemRe = /<li\b[^>]*\bdata-nid="(\d+)"[^>]*>([\s\S]*?)<\/li>/g;
-  for (const m of html.matchAll(itemRe)) {
-    const nid = Number(m[1]);
-    const card = m[2] ?? "";
-    if (!nid || !card.includes('data-block="NewsCard"')) continue;
+  for (const { opener, card } of listItems(html)) {
+    if (out.length >= MAX_CARDS_PER_PAGE) break;
+    const nid = Number(opener.match(/\bdata-nid="(\d{1,12})"/)?.[1] ?? 0);
+    if (!nid || card.length > MAX_CARD_CHARS || !card.includes('data-block="NewsCard"')) continue;
     const link = card.match(/<h2\b[^>]*>\s*<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
     if (!link) continue;
     const title = stripTags(link[2] ?? "");

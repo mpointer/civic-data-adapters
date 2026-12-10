@@ -177,6 +177,19 @@ describe("parseCrimewatchListing", () => {
     expect(parseCrimewatchListing(listPage([]), `${NEW_BASE}/warrants`)).toEqual([]);
   });
 
+  it("stays linear on hostile markup: unclosed cards, huge cards, too many cards", () => {
+    const unclosed = `<li data-nid="1"><article data-block="NewsCard">`.repeat(40_000); // ~2 MB, no </li>
+    const started = performance.now();
+    expect(parseCrimewatchListing(unclosed, NEW_BASE)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(500);
+
+    const huge = `<li data-nid="2"><article data-block="NewsCard"><h2><a href="/a">Big</a></h2>${"x".repeat(100_000)}</article></li>`;
+    expect(parseCrimewatchListing(huge + card(3, "case", "2026-11-01", "Small", "s", "s"), NEW_BASE).map((i) => i.nid)).toEqual([3]);
+
+    const many = Array.from({ length: 600 }, (_, i) => card(i + 1, "case", "2026-11-01", `T${i}`, "b", `s${i}`)).join("");
+    expect(parseCrimewatchListing(many, NEW_BASE)).toHaveLength(500);
+  });
+
   it("keeps a card with no date or teaser", () => {
     const html = `<ul><li data-nid="9" data-type="incident"><article data-block="NewsCard"><h2><a href="/a">Theft</a></h2></article></li></ul>`;
     expect(parseCrimewatchListing(html, NEW_BASE)[0]).toMatchObject({ nid: 9, title: "Theft", body: "", dateIso: null, groupTitle: null });
