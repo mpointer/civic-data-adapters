@@ -18,6 +18,9 @@ export {
   ingestCrimewatchBlotter,
   fetchCrimewatchIncidents,
   isCrimewatchUrl,
+  parseCrimewatchListing,
+  crimewatchAgencyBase,
+  CRIMEWATCH_LISTS,
 } from "./adapters/blotter-crimewatch.js";
 export type { CrimewatchIncident, CrimewatchFetchOptions } from "./adapters/blotter-crimewatch.js";
 export { ingestUSASpending } from "./adapters/usaspending.js";
