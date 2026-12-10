@@ -200,12 +200,14 @@ function* listItems(html: string): Generator<{ opener: string; card: string }> {
     const start = html.indexOf("<li", at);
     if (start === -1) return;
     const next = html.charAt(start + 3);
-    const openEnd = html.indexOf(">", start);
-    if (openEnd === -1) return;
+    // Decide it is a real <li> before searching for ">": a page of <link>,
+    // <lix… with one ">" at the end would otherwise rescan to the end each time.
     if (next !== " " && next !== ">" && next !== "\t" && next !== "\n" && next !== "\r") {
-      at = start + 3; // <link>, <listing>, …
+      at = start + 3;
       continue;
     }
+    const openEnd = html.indexOf(">", start + 3);
+    if (openEnd === -1) return;
     const close = html.indexOf("</li>", openEnd);
     if (close === -1) return; // nothing after this can close: stop instead of rescanning
     yield { opener: html.slice(start, openEnd + 1), card: html.slice(openEnd + 1, close) };

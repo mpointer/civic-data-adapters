@@ -181,6 +181,8 @@ describe("parseCrimewatchListing", () => {
     const unclosed = `<li data-nid="1"><article data-block="NewsCard">`.repeat(40_000); // ~2 MB, no </li>
     const started = performance.now();
     expect(parseCrimewatchListing(unclosed, NEW_BASE)).toEqual([]);
+    // Tags that only start like <li (<link>, <lix…) with one ">" at the very end.
+    expect(parseCrimewatchListing("<lix".repeat(500_000) + ">", NEW_BASE)).toEqual([]);
     expect(performance.now() - started).toBeLessThan(500);
 
     const huge = `<li data-nid="2"><article data-block="NewsCard"><h2><a href="/a">Big</a></h2>${"x".repeat(100_000)}</article></li>`;
