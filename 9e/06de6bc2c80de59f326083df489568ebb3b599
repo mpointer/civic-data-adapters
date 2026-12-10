@@ -1,0 +1,31 @@
+src/adapters/blotter-crimewatch.ts
+  s_2bcfb6b666e5d2::t_d0eaa942191acb 516
+  s_2bcfb6b666e5d2::t_872da84ff2346a 192
+  s_2bcfb6b666e5d2::t_42473f192e58b6 2-12
+  s_2bcfb6b666e5d2::t_86da5b9dee6a91 142-144,148,152-156,169-191,193-232
+  s_2bcfb6b666e5d2::t_4c6f2c504dd2b7 334,338-340,346
+  s_2bcfb6b666e5d2::t_c88040dc364173 397-470
+  s_2bcfb6b666e5d2::t_dd5a94ca367ed1 347
+CHANGELOG.md
+  s_2bcfb6b666e5d2::t_adbd8f21cb6536 8-24
+src/adapters/blotter-crimewatch.test.ts
+  s_2bcfb6b666e5d2::t_fb86864b8beaf1 2-8,127-263
+src/index.ts
+  s_2bcfb6b666e5d2::t_2ca6d90c3581df 21-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e06de6bc2c80de59f326083df489568ebb3b599",
+  "prompts": {},
+  "sessions": {
+    "s_2bcfb6b666e5d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "392aa7db-b608-4144-9e92-82ae78f9166b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mike Pointer <mpointer@gmail.com>"
+    }
+  }
+}
